@@ -61,7 +61,7 @@ What `--help` won't tell you, for CLI 5.x. Check `railway --version` first: 4.x 
 
 ## Build and config
 
-- Config as Code (`railway.json`/`.toml`) is deprecated; files stop being read on 2026-12-01. Don't create one; migrate to `.railway/railway.ts` with `railway config migrate` after fetching `iac.md`.
+- Config as Code (`railway.json`/`.toml`) is deprecated; files stop being read on 2027-01-01 (moved from 2026-12-01 on 2026-11-30; Railway's `iac.md` may lag). Don't create one. Before the cutoff, either mirror the file's values into the service settings (lighter, no deploy) or migrate to `.railway/railway.ts` with `railway config migrate` after fetching `iac.md`: `references/build-config.md`.
 - Railpack (default) ignores `nixpacks.toml`; a Dockerfile wins if present. Build/start/pre-deploy commands follow Root Directory; watch paths don't (`/backend/**`).
 - `ERR_PNPM_OUTDATED_LOCKFILE`, Railpack variables, monorepos: `references/build-config.md`.
 
