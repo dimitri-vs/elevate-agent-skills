@@ -59,34 +59,42 @@ Progress and errors go to stderr.
 
 ### Tiers
 
-Default is `medium`. Escalate when the user asks or the problem is genuinely hard. The names follow how people talk:
+Default is `medium`. The names follow how people talk:
 - "normal", "regular" or "casual" → `medium`;
 - "high", "xhigh" or "extra high" → `high`;
 - "max", "ultra", "xxhigh" or "dual" → `ultra`.
 
-| Tier | Runs | Median time | Use when |
-|------|------|-------------|----------|
-| `medium` | gpt-5.6-terra @ high | 4 min | Most reviews, plan checks and quick consults |
-| `high` | gpt-5.6-sol @ xhigh | 12 min (some runs take 30-48) | Deep debugging, cross-file analysis, when `medium` missed something. Best measured bug recall |
-| `astra` | gpt-6-astra @ high | ~10 min | A second model family on the same question. Fewer findings, more of them real |
-| `ultra` | `high` and `astra` **in parallel** | as long as sol | The hardest or highest-stakes reviews. Two sessions, two saved files, one combined output |
+| Tier | Runs | Typical time | Use when |
+|------|------|--------------|----------|
+| `medium` | gpt-6.2-sol @ medium | 4-5 min | Plan checks, quick consults, small or low-risk diffs |
+| `high` | gpt-6.2-sol @ xhigh | 6-7 min | Most code reviews, deep debugging, cross-file analysis. The soberest severities |
+| `astra` | gpt-6.2-astra @ high | 6-8 min | The most real findings, with the most noise. A second pass after `high` |
+| `ultra` | `high` and `astra` **in parallel** | as long as the slower leg | High-stakes changes (below). Two sessions, two saved files, one combined output |
 
-Why `ultra` is two models:
-- On an independent 50-PR seeded-bug benchmark (Sep 2026), 5.6 sol confirmed 107 bugs and Astra 91. Astra's precision was higher, 95% vs 85%.
-- 32 bugs were found only by sol and 16 only by Astra. Running both catches more than either alone.
-- Astra finishes sooner because it spends about a third of the tokens, not because it's faster. It explores less.
-- In our own Sep 2026 benchmark, Astra reasoning above medium bought no new findings, so the leg runs at `high`.
+**Pick the tier yourself; don't wait to be asked.** Escalate past `medium` whenever the diff touches code where a missed bug is expensive, and run `ultra` without asking first when it touches:
+- money (payments, invoices, credits, billing, payouts);
+- auth, permissions or tenant isolation;
+- data deletion, migrations, backfills or cleanup scripts that write to production data;
+- concurrency, locking or transactions;
+- a security review or an incident fix.
 
-When you merge the two outputs, say which findings both models reported (high confidence) and which only one did. Each leg has its own session id. To follow up, resume the leg whose finding you're questioning. `--resume last` picks only one of them.
+Use `high` for other multi-file code changes, and `medium` for small or low-risk ones. Push back only when the user asks for `ultra` on a small task: it costs two runs of quota and doubles the findings you have to triage.
 
-**Push back on `ultra` for small tasks.** It doubles the quota and the noise. Suggest `medium` or `high`, and run `ultra` only if the user confirms. Also, Astra tends to over-test small tasks ("broader tests than the task requires", per OpenAI's model guide). When you do run it, bound the scope in the prompt, for example "don't run or write tests beyond what's needed to verify a finding".
+**What the 2026-12-03 benchmark showed** (2 real commits, a payment/credit change and a CRM source-mapping change; 7 model arms; a blind judge verified every finding against the code):
+- 6.2 Astra and 6.2 Sol @ xhigh ranked first and second on both commits. The old tiers (5.6 sol @ xhigh, 5.6 terra @ high) ranked 5th-6th. 6.2 Sol @ medium beat both old tiers.
+- Astra had the most real findings (6 material on one commit) but also the most items (20) and inflated severities. 6.2 Sol @ xhigh had nearly the same material finds with sober severities.
+- No arm was outright wrong more than once; the difference was coverage and noise. That matches CodeRabbit's Nov 2026 result (6.2 Astra: recall up, precision down) and community reports of nitpicks and severity inflation from the 6.2 models.
 
-**Model notes (2026-10-15):**
-- GPT-6.1 Sol (`gpt-6.1-sol`) has been Codex's own default since CLI 0.161. In one head-to-head on a real commit review (2026-10-30) it roughly tied 5.6 sol: 5 shared findings, each model caught bugs the other missed, and 6.1 was a little faster (4m 44s vs 5m 26s). That's one sample, so `high` stays on 5.6 sol. Try 6.1 with `CODEX_REVIEW_MODEL=gpt-6.1-sol` for a one-off. The env var applies to single tiers only; `ultra` ignores it.
-- `gpt-5.6-luna` is the cheap smoke-test model.
+When you merge the two `ultra` outputs, say which findings both models reported (high confidence) and which only one did, and re-rate Astra's severities rather than copying them. Each leg has its own session id. To follow up, resume the leg whose finding you're questioning. `--resume last` picks only one of them.
+
+Astra tends to over-test small tasks ("broader tests than the task requires", per OpenAI's model guide). Bound the scope in the prompt, for example "don't run or write tests beyond what's needed to verify a finding".
+
+**Model notes (2026-12-03):**
+- gpt-5.6-sol and gpt-5.6-terra (the tiers until 2026-12-03) leave Codex on 2026-12-23. When Codex's catalog hides a tier's model, `review.py` warns on stderr ("Codex now hides …"). Tell the user the tiers need remapping.
+- Try another model for a one-off with `CODEX_REVIEW_MODEL=<slug>` (e.g. `gpt-6.1-sol`). The env var applies to single tiers only; `ultra` ignores it. `gpt-6-luna` is the cheap smoke-test model.
 - Under ChatGPT-account auth the floating `gpt-5-codex` alias doesn't work. Use versioned names.
-- Some Astra code reviews get cut off by OpenAI's cyber-safety filter. Open issue openai/codex#47310. 5.6 sol is less affected but not immune: on 2026-11-23 it refused a security-audit adversarial review within seconds ("flagged for possible cybersecurity risk"), and the same review framed as the owner team's own code-quality review went through. If an `astra` leg stops with a safety message, rely on the `high` leg; if a security review is refused on every leg, see `security-audit` for the fallback.
-- Tested on Codex CLI 0.162.1. Resume, `--json` and `--worktree` behaviour depends on recent releases, so upgrade rather than debug an old CLI. From Git Bash:
+- OpenAI's cyber-safety filter refuses some reviews outright (openai/codex#47310). It has hit Astra and 5.6 sol here, and users report 6.2 Sol refusing ordinary code reviews and database-permission fixes. On 2026-11-23 a security-audit adversarial review was refused within seconds ("flagged for possible cybersecurity risk"), and the same review framed as the owner team's own code-quality review went through. If one `ultra` leg stops with a safety message, rely on the other; try `CODEX_REVIEW_MODEL=gpt-6.1-sol` for a single tier; if a security review is refused everywhere, see `security-audit` for the fallback.
+- Tested on Codex CLI 0.173.0 (6.2 models need 0.171+). Resume, `--json` and `--worktree` behaviour depends on recent releases, so upgrade rather than debug an old CLI. From Git Bash:
   ```bash
   pwsh -NoProfile -Command '$env:PATH = "C:\Windows\System32;" + $env:PATH; irm https://chatgpt.com/codex/install.ps1 | iex'
   ```
@@ -112,6 +120,7 @@ You write the whole prompt; the script is a dumb pipe. Codex has no access to th
 - **Give facts, not your verdict.** Don't tell Codex "tests pass", "I think this is solid" or "the bug is fixed". Reported effect: self-assessment in the prompt halves how often real bugs get flagged as critical. Give it the plan, diff, data or situation and let it judge.
 - **State the tree.** Say "review the current working tree (HEAD plus uncommitted changes)" or name one exact commit, never both. Astra pins to a named commit even when the prompt also says HEAD.
 - **Set the stance.** For reviews: "you are an independent reviewer; your job is to find what's wrong, not to validate it." Ask it to put real problems first and to say how confident it is in each.
+- **Anchor severity to impact.** The 6.2 models over-rate severity. For code reviews, ask Codex to say whether each issue was introduced by this change or already existed, and to reserve high severity for user-visible breakage, data or money loss, and security holes. When you relay findings, re-rate them yourself rather than copying Codex's labels.
 - **Allow any answer shape.** Don't force a template. Ask for whatever serves the question: findings ranked by severity, a recommendation with reasoning, or "nothing material found" when that's true.
 - **Grant access explicitly.** For example: "read the CLAUDE.md first", "you may use the .env credentials to query the database", "you may run the test suite". For review and consult, add: "don't modify files".
 - **Use plain Windows paths** (`C:\Users\...`) in the prompt. Codex runs natively, so no `/c/...` conversion.

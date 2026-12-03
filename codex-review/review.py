@@ -43,33 +43,34 @@ CODEX_EXE = (
     or str(Path.home() / "AppData/Local/Programs/OpenAI/Codex/bin/codex.exe")
 )
 
-# Codex CLI model selection notes (as of 2026-10-15):
-# - GPT-6 Astra (gpt-6-astra, GA 2026-09-04): flagship, $10/$50 per 1M API
-#   tokens. Uses ~1/3 the tokens of sol in the Codex harness, so it finishes
-#   sooner but explores less. Higher precision, lower recall than 5.6 sol on
-#   an independent 50-PR review benchmark; the two find largely different bugs.
-# - GPT-5.6 sol stays the thorough single-model tier (best measured review
-#   recall, incl. low-severity and security finds). Terra is the fast default.
-# - GPT-6.1 Sol (gpt-6.1-sol, 2026-09-29) is Codex's own default since CLI
-#   0.161 but has no review benchmark yet; not in any preset. Try it via
-#   CODEX_REVIEW_MODEL.
-# - "ultra" runs sol@xhigh and astra@high in parallel (two sessions, two saved
-#   files). Astra above `high` bought no new findings in our 2026-09-11
-#   benchmark, and OpenAI's guide puts "careful review" at high.
+# Codex CLI model selection notes (as of 2026-12-03):
+# - gpt-5.6-sol/terra leave Codex on 2026-12-23 (hidden as "Legacy" since
+#   ~2026-11-17). GPT-6.2 Sol and Astra shipped 2026-11-17 (CLI >= 0.171).
+# - 2026-12-03 blind benchmark, 2 real commits x 7 arms, every finding
+#   verified against the code: 6.2 astra@high and 6.2 sol@xhigh ranked 1-2 on
+#   both; 5.6 sol@xhigh 5th/6th, 5.6 terra@high 6th/5th, 6.1 terra@high
+#   7th/4th. 6.2 sol@medium (4-5 min) beat both old tiers. Astra had the
+#   most real finds but the most noise and inflated severities; 6.2 sol
+#   xhigh was the soberest. Details: ~/.claude/skill-reviews/codex-review/
+#   2026-12-03/bench/.
+# - "ultra" runs 6.2 sol@xhigh and 6.2 astra@high in parallel (two
+#   sessions, two saved files).
 # - Under ChatGPT-account auth, Codex does NOT support the floating gpt-5-codex
 #   alias (API-key auth only). ChatGPT users must pass a versioned snapshot.
 # Per-tier default timeout: xhigh reviews that explore data empirically
 # routinely blow past 30 min (observed 2026-08-31), so sol/astra get an hour.
 EFFORT_PRESETS = {
-    "medium": {"model": "gpt-5.6-terra", "reasoning": "high", "timeout": 1800},
-    "high":   {"model": "gpt-5.6-sol", "reasoning": "xhigh", "timeout": 3600},
-    "astra":  {"model": "gpt-6-astra", "reasoning": "high", "timeout": 3600},
+    "medium": {"model": "gpt-6.2-sol", "reasoning": "medium", "timeout": 1800},
+    "high":   {"model": "gpt-6.2-sol", "reasoning": "xhigh", "timeout": 3600},
+    "astra":  {"model": "gpt-6.2-astra", "reasoning": "high", "timeout": 3600},
 }
 # "ultra" is not a preset of its own: it runs these tiers in parallel.
 ULTRA_LEGS = ("high", "astra")
 TIERS = (*EFFORT_PRESETS, "ultra")
 # Minimum Codex CLI that accepts each model family (server rejects older clients).
 MODEL_MIN_CLI = {
+    "gpt-6.2-": (0, 171, 0),
+    "gpt-6.1-": (0, 159, 0),
     "gpt-6-": (0, 153, 0),
     "gpt-5.6-": (0, 144, 0),
 }
@@ -98,8 +99,8 @@ def resolve_effort(name: str) -> str:
 # Last-known-latest Codex CLI version. Used to surface a non-blocking warning
 # when the user's local CLI is two or more minor versions behind. Bump this
 # periodically. (A model-specific minimum, MODEL_MIN_CLI, warns separately.)
-LAST_KNOWN_CODEX_CLI = (0, 163, 0)
-LAST_KNOWN_CODEX_CLI_DATE = "2026-10-15"
+LAST_KNOWN_CODEX_CLI = (0, 173, 0)
+LAST_KNOWN_CODEX_CLI_DATE = "2026-12-03"
 
 
 def slugify(text: str, max_len: int = 50) -> str:
@@ -149,6 +150,36 @@ def check_codex_version(model: str = "") -> None:
             )
     except Exception:
         pass  # Version check is best-effort; never block a review
+
+
+def check_model_status(model: str) -> None:
+    """Warn (non-blocking) when Codex's own model catalog hides `model`.
+
+    Codex refreshes ~/.codex/models_cache.json from the server on every run.
+    OpenAI flips a model to visibility "hide" (described as "Legacy") weeks
+    before retiring it: gpt-5.6-sol/terra were hidden well before their
+    2026-12-23 Codex retirement, while the hard-coded version check stayed
+    quiet. This is the early signal to remap EFFORT_PRESETS.
+    """
+    try:
+        data = json.loads((CODEX_HOME / "models_cache.json").read_text(encoding="utf-8"))
+        models = {m.get("slug"): m for m in data.get("models", [])}
+        entry = models.get(model)
+        if models and entry is None:
+            print(
+                f"  ⚠️  {model} is not in Codex's model catalog. It may be retired or need "
+                "a newer CLI. Check the codex-review skill's tier models.",
+                file=sys.stderr,
+            )
+        elif entry and entry.get("visibility") == "hide":
+            print(
+                f"  ⚠️  Codex now hides {model} ({entry.get('description', '').strip()}). "
+                "It is probably being retired soon: tell the user the codex-review "
+                "tiers need remapping.",
+                file=sys.stderr,
+            )
+    except Exception:
+        pass  # Best-effort; never block a review
 
 
 def resolve_model(effort: str) -> str:
@@ -633,8 +664,8 @@ def main():
                         help="Timeout in seconds (default: per tier - "
                              "1800 for medium, 3600 for the others)")
     parser.add_argument("-e", "--effort", default="medium", type=resolve_effort,
-                        help="Tier: medium (default) = gpt-5.6-terra@high, "
-                             "high (alias xhigh) = gpt-5.6-sol@xhigh, astra = gpt-6-astra@high, "
+                        help="Tier: medium (default) = gpt-6.2-sol@medium, "
+                             "high (alias xhigh) = gpt-6.2-sol@xhigh, astra = gpt-6.2-astra@high, "
                              "ultra (aliases max/xxhigh) = high + astra in parallel. "
                              "Override model via CODEX_REVIEW_MODEL env var.")
     parser.add_argument("--reasoning", default=None,
@@ -716,6 +747,7 @@ def main():
         print(f"  Effort:    {leg} (model={model}, reasoning={reasoning}, "
               f"timeout {timeout // 60}m)", file=sys.stderr)
         check_codex_version(model)
+        check_model_status(model)
 
     def run(plan):
         leg, model, reasoning, timeout = plan
