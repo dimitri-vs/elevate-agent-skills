@@ -39,14 +39,19 @@ Ask for "cost drivers", in those words, not "reasoning". If the estimator is sto
 
 ## 3. Convert the raw number
 
-Multiply the estimator's `likely` by the factor for its size:
+Put the estimator's `likely` (L, in hours) through a curve that shrinks big numbers more than small ones:
 
-| Raw `likely` | Planning (average) | Quoting (conservative, ~80% come in under) |
-|---|---|---|
-| Under 4h | ×0.25 | ×0.4 |
-| 4h and up | ×0.12 | ×0.2 |
+- **Planning (right on average when summed):** 0.30 × L^0.6
+- **Quoting (conservative, ~80% come in under):** 0.47 × L^0.6
 
-Ops, infra, audits and research (key rotations, incidents, security reviews, proofs of concept whose done is an answer (does it work, how well) rather than a shipped feature, parts whose done means hitting an accuracy bar on data you don't control such as real client data): plan at ×0.5, any size. There isn't enough data for a quoting factor, so show the developer the ×0.5 figure for those parts and let them set the high end; the quote names the open question as a condition ("revisited after the first accuracy report"). Building code keeps the normal tiers, including infra written as code, a technique new to the codebase, a documented third-party API, or test cases you write yourself. You pick the factor for each part from what its work is; the scope notes describe what is uncertain but don't choose the factor.
+| Raw `likely` | 1 | 2 | 4 | 6 | 8 | 10 | 15 | 20 | 30 | 40 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Planning | 0.30 | 0.45 | 0.69 | 0.88 | 1.04 | 1.19 | 1.52 | 1.81 | 2.31 | 2.74 |
+| Quoting | 0.47 | 0.71 | 1.08 | 1.38 | 1.64 | 1.87 | 2.39 | 2.84 | 3.62 | 4.30 |
+
+On a split job, convert each part and sum: the curve on one whole-build number would understate it.
+
+Ops, infra, audits and research (key rotations, incidents, security reviews, proofs of concept whose done is an answer (does it work, how well) rather than a shipped feature, parts whose done means hitting an accuracy bar on data you don't control such as real client data): plan at ×0.5, any size. There isn't enough data for a quoting factor, so show the developer the ×0.5 figure for those parts and let them set the high end; the quote names the open question as a condition ("revisited after the first accuracy report"). Building code keeps the curve, including infra written as code, a technique new to the codebase, a documented third-party API, or test cases you write yourself. You pick the factor for each part from what its work is; the scope notes describe what is uncertain but don't choose the factor.
 
 These predict hands-on time. Two things go on top, and they stack:
 - **Overhead**, on a phase or project quote only: the triage, estimating, calls and client communication around the work. Leave it off a single small item, which doesn't cause the calls. Levels by how much back-and-forth the client needs: low about 30% of hands-on, medium about 40%, high about 50%. A new client starts at medium. Agency-side commercial work (proposals, quotes) and incidents are not overhead. The level is a starting point, not a formula: show the developer the hands-on range, the range with the level on top, and what you expect to drive overhead on this job, and they set the number.
@@ -58,7 +63,7 @@ Example: 10h of hands-on build for a high-overhead client = 15h worked.
 
 Show the developer the raw number, the planning figure and the quoting figure before anything is quoted. If a finished build in the same codebase has a logged actual, put the new planning total beside it, and say so when the new total is higher without a reason you can name. The comparison is for the developer; it never changes a raw number or a factor. The developer sets the quote.
 
-A client quote is a range: the planning figure is the low end, the quoting figure the high end, rounded to whole hours (1.0 and 1.7 become "1-2 hours"), and hedged ("assuming no revisions"). Never quote a single figure. Only the range goes to the client; the raw number and the steps stay with the developer. Short quotes are the least reliable: under 4h, the quoting figure held about two times in three.
+A client quote is a range: the planning figure is the low end, the quoting figure the high end, rounded to whole hours (1.0 and 1.7 become "1-2 hours"), and hedged ("assuming no revisions"). Never quote a single figure. Only the range goes to the client; the raw number and the steps stay with the developer. Say plainly how far to trust it: a single item can land at half or double its range, and a batch of items comes out much closer, because the misses offset. Report the actuals against the range as the work goes so drift shows early.
 
 Log every estimate before work starts, in a log kept outside client repos: date, item, model, raw `likely`, quoted range, cost drivers, scope change (none / grew / shrank, filled in at the end), and `actual`. Never change the estimate columns; a re-estimate is a new row that says what changed in scope.
 
@@ -76,7 +81,8 @@ On quoted work, the high end of the range is what the client agreed to. When the
 
 Your factors depend on how you work and on the model. After 20-30 logged estimates with actuals filled in:
 - compute actual ÷ raw `likely` per item; count the parts of one split job as one data point
-- take the median per size tier (under 4h, 4h and up) as your planning factor, and roughly the 80th percentile as your quoting factor; keep two tiers until you have about 60 items
+- until about 60 items, use two size tiers (under 4h, 4h and up): the median of actual ÷ `likely` per tier as your planning factor, roughly the 80th percentile as your quoting factor
+- from about 60, fit the curve in log space (actual = a × L^b), multiply a by total actual ÷ total predicted for planning and by the 80th percentile of actual ÷ predicted for quoting; switch only if it beats the tiers on items it wasn't fitted on
 - refit whenever you switch estimator models
 - per client, compare the overhead time (calls, messages, estimating) with hands-on time, and move the client to the overhead level that rate sits nearest once you have about four weeks of data
 
