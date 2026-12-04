@@ -162,6 +162,20 @@ One thing that looks like damage and is not: a greeting fused onto the first lin
 
 For high-stakes public posts (HN, Reddit, LinkedIn), still surface the result for Dimitri's own quick pass. The agent's texture is sampled from Claude's distribution and his is not, and no tooling closes that gap - his hand edit is the last real lever, and the corpus records it.
 
+### Links and markup match the destination
+
+Each sender passes the body through in its own syntax, so a link or markup written for another platform shows up as literal brackets or asterisks. Write links for where the message goes:
+
+| Destination | Link | Other markup |
+|---|---|---|
+| Slack (`slack-canvas send`) | `<https://url\|label>` | mrkdwn: `*bold*`; no `**`, headings or `[label](url)` |
+| Email via `gmail_reply.py --text-file` | `[label](https://url)` | Markdown, rendered to HTML (`--dry-run` flags Markdown that would show literally) |
+| Email via the Gmail MCP plain `body` | full `https://` URL, never a bare domain | none; a labelled link needs `htmlBody` with `<a href>` |
+| Teams (`ms-teams`) | `[label](https://url)` | Markdown, converted to Teams HTML |
+| SMS; Basecamp ping text from `adam-summary` | bare `https://` URL | none |
+
+Markup Dimitri typed in another platform's form (a link, `**bold**`, a bullet or list style) gets converted to the destination's valid syntax at send, wording untouched, no need to ask: `humanize --edit <path> --replace-exact "<his link>" "<converted link>" --why "format: <platform> syntax" --open`, then send the new file and name the conversion in the send report. It makes his text render; it does not change what he wrote.
+
 ### Iterating on an opened result
 
 The printed path is a normal file you can edit:
