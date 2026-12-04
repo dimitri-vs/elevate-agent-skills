@@ -74,6 +74,8 @@ Codex reads the **same physical files** as Claude Code: `~/.agents/skills/<name>
 
 The `local/` directory is gitignored and holds skills with personal or proprietary content. `skill-sync.py` scans both root and `local/` automatically — local skills show a `[local]` tag in `list` output and sync identically to public ones.
 
+**Subagents:** `~/.claude/agents` is a directory junction into `local/agents/` (since 2026-12-04), so agent definitions are versioned in the nested private repo and edits are live immediately - no sync step. Each agent keeps a `<name>.WHY.md` beside it (protected lines + change log); maintainer files there must never get a `name:` frontmatter, because Claude Code scans the folder recursively and would load them as agents.
+
 `local/` may contain its own nested git repo (invisible to this repo) for private version history. If `local/.git` exists, commit it whenever you edit a local skill or back-port live edits into one — same "commit both repos" habit as the Workflow above.
 
 ## Syncing Safely
